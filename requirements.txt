@@ -1,0 +1,7 @@
+# LLM Vuln Hunter runs on the Python standard library only.
+# There is nothing to install for the core tool.
+#
+# You only need an LLM backend for the AI-analysis stage, and that is reached
+# over plain HTTP by the built-in urllib client — no SDK required. Point it at
+# any OpenAI-compatible endpoint (DeepSeek, Kimi, Zhipu, Ollama, LM Studio,
+# vLLM, ...) or the Anthropic API via environment variables. See .env.example.
