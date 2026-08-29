@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.vulnhunter_cache.json
+vuln_report.md
+vuln_report.json
+vuln_report.sarif
+tmp/

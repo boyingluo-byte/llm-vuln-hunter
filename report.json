@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "target": "D:\\OneDrive\\Desktop\\llm-vuln-hunter\\samples",
+    "time": "2026-08-26 15:49:17",
+    "files_scanned": 2,
+    "engine": "静态规则"
+  },
+  "results": {
+    "samples\\vulnerable.php": [
+      {
+        "line": 9,
+        "rule_id": "php-sql-var",
+        "vuln_type": "SQL query with interpolated variable",
+        "severity": "High",
+        "cwe": "CWE-89",
+        "confidence": "Low",
+        "code": "$res = mysqli_query($conn, \"SELECT * FROM users WHERE id = \" . $id);",
+        "remediation": "Use prepared statements (PDO / mysqli bind_param).",
+        "source": "static"
+      },
+      {
+        "line": 9,
+        "rule_id": "generic-sql-concat",
+        "vuln_type": "SQL keyword with concatenation",
+        "severity": "Medium",
+        "cwe": "CWE-89",
+        "confidence": "Low",
+        "code": "$res = mysqli_query($conn, \"SELECT * FROM users WHERE id = \" . $id);",
+        "remediation": "Parameterize the query.",
+        "source": "static"
+      },
+      {
+        "line": 13,
+        "rule_id": "php-cmd",
+        "vuln_type": "OS command execution",
+        "severity": "High",
+        "cwe": "CWE-78",
+        "confidence": "Medium",
+        "code": "system(\"ping -c 1 \" . $host);",
+        "remediation": "Use escapeshellarg()/escapeshellcmd(), or avoid shelling out.",
+        "source": "static"
+      },
+      {
+        "line": 16,
+        "rule_id": "php-xss",
+        "vuln_type": "Reflected output of user input (XSS)",
+        "severity": "Medium",
+        "cwe": "CWE-79",
+        "confidence": "Low",
+        "code": "echo $_GET['name'];",
+        "remediation": "HTML-encode output with htmlspecialchars().",
+        "source": "static"
+      },
+      {
+        "line": 19,
+        "rule_id": "php-file-var",
+        "vuln_type": "File access with user-controlled variable",
+        "severity": "High",
+        "cwe": "CWE-22",
+        "confidence": "Low",
+        "code": "include($_GET['page'] . \".php\");",
+        "remediation": "Whitelist paths; never build file paths from user input.",
+        "source": "static"
+      },
+      {
+        "line": 22,
+        "rule_id": "php-unserialize",
+        "vuln_type": "unserialize() on user data",
+        "severity": "High",
+        "cwe": "CWE-502",
+        "confidence": "Low",
+        "code": "$obj = unserialize($_COOKIE['data']);",
+        "remediation": "Avoid unserialize on user input; use json_decode.",
+        "source": "static"
+      }
+    ],
+    "samples\\vulnerable_app.py": [
+      {
+        "line": 18,
+        "rule_id": "hardcoded-secret",
+        "vuln_type": "Hardcoded credential / secret",
+        "severity": "High",
+        "cwe": "CWE-798",
+        "confidence": "Medium",
+        "code": "DB_PASSWORD = \"P@ssw0rd123!\"        # CWE-798: hardcoded credential",
+        "remediation": "Load secrets from env / a secret manager; never commit them.",
+        "source": "static"
+      },
+      {
+        "line": 26,
+        "rule_id": "py-os-system",
+        "vuln_type": "OS command execution (os.system)",
+        "severity": "High",
+        "cwe": "CWE-78",
+        "confidence": "Medium",
+        "code": "return str(os.system(\"ping -c 1 \" + host))",
+        "remediation": "Avoid the shell; use subprocess with an args list and shell=False.",
+        "source": "static"
+      },
+      {
+        "line": 35,
+        "rule_id": "py-sql-build",
+        "vuln_type": "SQL built with f-string / % / .format",
+        "severity": "High",
+        "cwe": "CWE-89",
+        "confidence": "Medium",
+        "code": "cur.execute(\"SELECT * FROM users WHERE id = '%s'\" % uid)",
+        "remediation": "Use parameterized queries (placeholders); never build SQL by string ops.",
+        "source": "static"
+      },
+      {
+        "line": 52,
+        "rule_id": "py-ssrf",
+        "vuln_type": "Outbound request (possible SSRF)",
+        "severity": "Medium",
+        "cwe": "CWE-918",
+        "confidence": "Low",
+        "code": "return requests.get(url, verify=False).text",
+        "remediation": "Allowlist target hosts; block internal ranges and cloud metadata IPs.",
+        "source": "static"
+      },
+      {
+        "line": 52,
+        "rule_id": "tls-verify-off",
+        "vuln_type": "TLS verification disabled",
+        "severity": "Medium",
+        "cwe": "CWE-295",
+        "confidence": "Medium",
+        "code": "return requests.get(url, verify=False).text",
+        "remediation": "Never disable certificate verification in production.",
+        "source": "static"
+      },
+      {
+        "line": 59,
+        "rule_id": "py-pickle",
+        "vuln_type": "Insecure deserialization (pickle/marshal)",
+        "severity": "High",
+        "cwe": "CWE-502",
+        "confidence": "Medium",
+        "code": "return str(pickle.loads(blob))",
+        "remediation": "Never unpickle untrusted data; use JSON or signed payloads.",
+        "source": "static"
+      },
+      {
+        "line": 66,
+        "rule_id": "py-subprocess-shell",
+        "vuln_type": "Subprocess with shell=True",
+        "severity": "High",
+        "cwe": "CWE-78",
+        "confidence": "Medium",
+        "code": "return subprocess.check_output(cmd, shell=True)",
+        "remediation": "Pass arguments as a list and keep shell=False.",
+        "source": "static"
+      },
+      {
+        "line": 71,
+        "rule_id": "insecure-random",
+        "vuln_type": "Insecure randomness for security use",
+        "severity": "Low",
+        "cwe": "CWE-330",
+        "confidence": "Low",
+        "code": "seed = random.randint(0, 9999)",
+        "remediation": "Use the secrets module for tokens/keys/nonces.",
+        "source": "static"
+      },
+      {
+        "line": 72,
+        "rule_id": "weak-hash",
+        "vuln_type": "Weak hash (MD5/SHA1)",
+        "severity": "Low",
+        "cwe": "CWE-327",
+        "confidence": "Medium",
+        "code": "return hashlib.md5(f\"{user}{seed}\".encode()).hexdigest()",
+        "remediation": "Use SHA-256+/bcrypt/argon2 as appropriate for the purpose.",
+        "source": "static"
+      },
+      {
+        "line": 76,
+        "rule_id": "debug-on",
+        "vuln_type": "Debug mode enabled",
+        "severity": "Low",
+        "cwe": "CWE-489",
+        "confidence": "Low",
+        "code": "app.run(debug=True)",
+        "remediation": "Disable debug in production builds.",
+        "source": "static"
+      }
+    ]
+  }
+}
