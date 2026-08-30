@@ -1,6 +1,6 @@
 # LLM Vuln Hunter · 大模型代码挖洞工具
 
-> **SAST 引擎（Semgrep）预扫描 + 大模型研判**的源代码安全审计工具。
+> **SAST 源码分析 + Web DAST 动态检查 + 大模型研判**的应用安全分析工具。
 > 先用 Semgrep 的 AST / 污点(taint)规则快速定位可疑「危险汇聚点」，再交给大模型
 > 判断**攻击者可控输入是否真的能到达 sink**（可达性 / 可利用性），从而砍掉误报、
 > 判定严重级别、给出利用场景与修复建议，最终产出审计报告（Markdown / JSON / SARIF）。
@@ -19,9 +19,10 @@ Python 侧只用标准库（`urllib` 直连大模型，无需任何 SDK）。Sem
   确认真漏洞、砍掉误报、补齐规则覆盖不到的逻辑。这一层正是纯模式匹配做不好的地方。
 
 ```
- 目标代码
+ 目标代码 / Web 应用
    │
    ├─▶ SAST 引擎预扫描        semgrep_engine.py  (Semgrep 原生/Docker，回退 scanner.py 正则)
+   ├─▶ Web DAST 动态检查      dast.py            (同源爬取、响应头/Cookie、反射 canary)
    │        │  候选点 file:line
    ├─▶ [可选] git 变更过滤     gitdiff.py         (只看本次提交/PR 改动的行 → CI/pre-commit)
    │        │
@@ -58,6 +59,26 @@ python vulnhunter.py <目标路径> --json report.json --only-confirmed
 ```
 
 也可以用模块方式运行：`python -m llm_vuln_hunter <目标路径>`。
+
+### Web DAST 动态检查
+
+仅对你有授权的、开源的或自己部署的 Web 应用使用。扫描器限制在初始
+HTTP(S) 源站内，只发送有界 GET 请求；发现表单但不会提交，不进行爆破、
+破坏性利用或跨站跳转。
+
+```bash
+# 同源爬取 + 安全响应头/Cookie/目录索引/版本泄露检查
+python vulnhunter.py http://127.0.0.1:8000 --dast --no-reflection -o dast.md
+
+# 增加无害 canary 反射检测，并输出 SARIF
+python vulnhunter.py https://your-authorized-app.example \
+  --dast --max-pages 40 --max-requests 100 \
+  --header "Authorization: Bearer YOUR_TOKEN" \
+  --json dast.json --sarif dast.sarif
+```
+
+DAST 结果可以继续交给大模型做证据复核；动态结果不会复用源码审计缓存，
+避免服务端状态变化后误用旧结论。
 
 ### CI / pre-commit：只扫本次改动
 
@@ -108,6 +129,10 @@ NVD 未配置 API Key 时仍可查询，但会受到上游匿名访问频率限�
 | `--workers` | 大模型研判并发数（默认 4） |
 | `--no-llm` | 只跑静态扫描，不调用大模型 |
 | `--provider` / `--model` | 覆盖 `LLM_PROVIDER` / `LLM_MODEL` |
+| `--dast` | 将目标解释为授权 Web URL，运行动态安全检查 |
+| `--max-pages` / `--max-requests` | DAST 爬取页面数和请求数上限 |
+| `--header` | DAST 请求头，可重复，用于授权测试 |
+| `--no-reflection` | 关闭无害 canary 反射检测 |
 
 > 大模型研判结果按（文件哈希 + 具体发现）缓存在 `.vulnhunter_cache.json`，
 > 代码不变则不会重复请求模型——重复运行 / CI 里既快又省钱。
@@ -132,6 +157,7 @@ llm-vuln-hunter/
 │  ├─ semgrep_engine.py     # Semgrep 引擎：原生二进制 / Docker，归一化结果
 │  ├─ scanner.py + rules.py # 内置正则引擎（无 Semgrep 时的回退）
 │  ├─ gitdiff.py            # git diff -U0 解析，增量/CI 模式过滤
+│  ├─ dast.py               # 授权 Web DAST：同源爬取与无害动态检查
 │  ├─ llm_client.py         # 大模型客户端：OpenAI 兼容 / Anthropic（纯 urllib）
 │  ├─ triage.py             # 大模型研判：可达性/误报判定，并发 + 缓存
 │  ├─ cache.py              # 研判结果磁盘缓存（.vulnhunter_cache.json）

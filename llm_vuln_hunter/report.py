@@ -27,14 +27,20 @@ def build_markdown(findings_by_file, meta):
         if v:
             verdicts[v] = verdicts.get(v, 0) + 1
 
-    L = ["# LLM Vuln Hunter - 代码安全审计报告", ""]
+    title = ("Web 动态安全测试报告" if meta.get("mode") == "Web 动态扫描"
+             else "代码安全审计报告")
+    resource_label = "命中资源数" if meta.get("mode") == "Web 动态扫描" else "命中文件数"
+    L = [f"# LLM Vuln Hunter - {title}", ""]
     L.append(f"- 扫描目标：`{meta.get('target', '')}`")
     L.append(f"- 扫描时间：{meta.get('time', '')}")
-    L.append(f"- 命中文件数：{meta.get('files_scanned', 0)}")
+    L.append(f"- {resource_label}：{meta.get('files_scanned', 0)}")
     L.append(f"- 分析引擎：{meta.get('engine', '')}")
     if meta.get("mode"):
         L.append(f"- 扫描范围：{meta['mode']}")
     L.append(f"- 发现问题：**{len(all_f)}** 处")
+    if meta.get("requests") is not None:
+        L.append(f"- 动态请求数：{meta['requests']}（页面 {meta.get('pages_scanned', 0)} 个，"
+                 f"反射检测 {meta.get('reflection_probes', 0)} 次）")
     if verdicts:
         vs = "，".join(f"{_VERDICT.get(k, k)} {v}" for k, v in verdicts.items())
         L.append(f"- 大模型研判：{vs}")
@@ -64,6 +70,10 @@ def build_markdown(findings_by_file, meta):
                 L.append("```")
                 L.append(str(f["code"]))
                 L.append("```")
+            if f.get("url"):
+                L.append(f"- **请求**：`{f.get('method', 'GET')} {f['url']}`")
+            if f.get("evidence"):
+                L.append(f"- **证据**：`{f['evidence']}`")
             if f.get("description"):
                 L.append(f"- **说明**：{f['description']}")
             if f.get("exploit"):

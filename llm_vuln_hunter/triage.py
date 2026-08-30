@@ -41,6 +41,26 @@ Decide the verdict and respond with STRICT JSON only (no markdown):
 "remediation":"<concrete fix>"}}
 """
 
+_DAST_TEMPLATE = """\
+A Web DAST check found a potential issue on an authorized target.
+
+URL: {url}
+Method: {method}
+Finding: {vuln}
+Rule: {rule}
+Evidence: {evidence}
+Description: {description}
+
+Decide whether the response evidence supports a real security issue. Do not
+invent exploitation steps or send additional requests. Respond with STRICT
+JSON only:
+{{"verdict":"true_positive|false_positive|uncertain",
+"severity":"Critical|High|Medium|Low|Info","confidence":"High|Medium|Low",
+"cwe":"CWE-XX","description":"<reason based on the response evidence>",
+"exploit":"<high-level impact only, empty if false positive>",
+"remediation":"<concrete fix>"}}
+"""
+
 
 def _extract_json(text):
     text = (text or "").strip()
@@ -67,11 +87,20 @@ def _context(fp, line, radius=12):
 
 
 def _triage_one(client, fp, finding):
-    user = _TEMPLATE.format(
-        vuln=finding.get("vuln_type", "issue"), path=fp,
-        line=finding.get("line", "?"), rule=finding.get("rule_id", ""),
-        message=(finding.get("message", "") or "")[:300],
-        context=_context(fp, finding.get("line", 1)))
+    if finding.get("source") == "dast":
+        user = _DAST_TEMPLATE.format(
+            url=finding.get("url", fp),
+            method=finding.get("method", "GET"),
+            vuln=finding.get("vuln_type", "issue"),
+            rule=finding.get("rule_id", ""),
+            evidence=(finding.get("evidence", "") or "")[:500],
+            description=(finding.get("description", "") or "")[:800])
+    else:
+        user = _TEMPLATE.format(
+            vuln=finding.get("vuln_type", "issue"), path=fp,
+            line=finding.get("line", "?"), rule=finding.get("rule_id", ""),
+            message=(finding.get("message", "") or "")[:300],
+            context=_context(fp, finding.get("line", 1)))
     data = _extract_json(client.complete(SYSTEM_PROMPT, user))
     merged = dict(finding)
     if data:
