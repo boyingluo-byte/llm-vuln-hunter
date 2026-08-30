@@ -108,7 +108,12 @@ def _triage_one(client, fp, finding):
                   "description", "exploit", "remediation"):
             if data.get(k):
                 merged[k] = data[k]
-        merged["source"] = "semgrep+llm" if finding.get("source") == "semgrep" else "llm"
+        if finding.get("source") == "semgrep":
+            merged["source"] = "semgrep+llm"
+        elif finding.get("source") == "dependency-intel":
+            merged["source"] = "dependency-intel+llm"
+        else:
+            merged["source"] = "llm"
     else:
         merged["verdict"] = "uncertain"
     return merged

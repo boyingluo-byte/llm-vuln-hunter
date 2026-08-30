@@ -16,7 +16,7 @@ from .scanner import scan_path
 from .llm_client import LLMClient
 from .report import build_markdown, build_json
 from .sarif import build_sarif
-from . import semgrep_engine, gitdiff, triage, dast, browser_dast
+from . import semgrep_engine, gitdiff, triage, dast, browser_dast, dependency_intel
 from .cache import TriageCache
 
 
@@ -60,6 +60,14 @@ def _build_parser():
     p.add_argument("--workers", type=int, default=4, help="LLM 研判并发数 (默认 4)")
     p.add_argument("--provider", default=None, help="openai | anthropic | none")
     p.add_argument("--model", default=None, help="模型名，覆盖 LLM_MODEL")
+    p.add_argument("--no-intel", action="store_true",
+                   help="白盒扫描不查询在线依赖漏洞情报")
+    p.add_argument("--include-unused-deps", action="store_true",
+                   help="也查询锁文件中未找到源码使用证据的传递依赖")
+    p.add_argument("--intel-timeout", type=int, default=20,
+                   help="在线漏洞情报单次请求超时秒数 (默认 20)")
+    p.add_argument("--no-kev", action="store_true",
+                   help="不查询 CISA KEV 在野利用标记")
     p.add_argument("--dast", action="store_true",
                    help="对授权的 http(s) 目标运行 Web DAST 检查")
     p.add_argument("--max-pages", type=int, default=25,
@@ -137,6 +145,7 @@ def main(argv=None):
     args = _build_parser().parse_args(argv)
 
     dast_stats = {}
+    intel_stats = {}
     if (args.browser or args.execute_post or args.post_template) and not args.dast:
         print("[!] --browser、--post-template 和 --execute-post 必须配合 --dast 使用。",
               file=sys.stderr)
@@ -206,7 +215,27 @@ def main(argv=None):
         if findings_by_file is None:
             return 2
         n_static = sum(len(v) for v in findings_by_file.values())
-        print(f"[*] 候选 {n_static} 处，涉及 {len(findings_by_file)} 个文件")
+        print(f"[*] 源码候选 {n_static} 处，涉及 {len(findings_by_file)} 个文件")
+
+        if not args.no_intel:
+            print("[*] 在线依赖漏洞情报匹配（基于项目依赖版本与源码使用证据）")
+            intel_findings, intel_stats = dependency_intel.scan_target(
+                args.target,
+                timeout=args.intel_timeout,
+                include_unused=args.include_unused_deps,
+                include_kev=not args.no_kev,
+            )
+            for manifest, dependency_results in intel_findings.items():
+                findings_by_file.setdefault(manifest, []).extend(dependency_results)
+            if intel_stats["dependency_manifests"]:
+                engine_label += " + 在线依赖情报"
+            if intel_stats["dependency_errors"]:
+                print(f"[i] {len(intel_stats['dependency_errors'])} 个在线情报查询失败，"
+                      "已保留源码扫描结果", file=sys.stderr)
+            n_total = sum(len(v) for v in findings_by_file.values())
+            print(f"[*] 依赖情报完成：分析 {intel_stats['dependency_packages']} 个依赖，"
+                  f"匹配 {intel_stats['dependency_vulnerabilities']} 条漏洞记录，"
+                  f"当前总发现 {n_total} 处")
 
         mode_label = "全量扫描"
         if args.diff is not None:
@@ -247,6 +276,8 @@ def main(argv=None):
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "files_scanned": len(findings_by_file),
             "engine": engine_label, "mode": mode_label}
+    if intel_stats:
+        meta.update(intel_stats)
     if args.dast:
         meta.update(dast_stats)
         meta["audit_log"] = args.audit_log

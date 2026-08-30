@@ -169,6 +169,33 @@ def _normalize_osv(item):
     references = [
         ref.get("url") for ref in (item.get("references") or []) if ref.get("url")
     ]
+    affected_versions = []
+    fixed_versions = []
+    affected_ranges = []
+    cwes = []
+    for affected in item.get("affected") or []:
+        for version in affected.get("versions") or []:
+            if version not in affected_versions:
+                affected_versions.append(version)
+        for version_range in affected.get("ranges") or []:
+            events = version_range.get("events") or []
+            range_info = {
+                "type": version_range.get("type", ""),
+                "events": events,
+            }
+            affected_ranges.append(range_info)
+            for event in events:
+                fixed = event.get("fixed")
+                if fixed and fixed not in fixed_versions:
+                    fixed_versions.append(fixed)
+        database_specific = affected.get("database_specific") or {}
+        for key in ("cwe", "cwes"):
+            values = database_specific.get(key) or []
+            if isinstance(values, str):
+                values = [values]
+            for cwe in values:
+                if cwe not in cwes:
+                    cwes.append(cwe)
     return {
         "id": item.get("id", ""),
         "source": "OSV",
@@ -177,6 +204,11 @@ def _normalize_osv(item):
         "aliases": item.get("aliases") or [],
         "summary": item.get("summary", ""),
         "description": item.get("details", ""),
+        "severity": (item.get("database_specific") or {}).get("severity", ""),
+        "affected_versions": affected_versions[:100],
+        "fixed_versions": fixed_versions[:20],
+        "affected_ranges": affected_ranges[:20],
+        "cwe": cwes[:20],
         "references": references[:5],
     }
 
@@ -200,6 +232,16 @@ def query_osv(package, ecosystem, version=None, timeout=20):
         seen.add(key)
         records.append(record)
     return records
+
+
+def fetch_kev_index(timeout=20):
+    """Fetch the CISA KEV catalog and index it by CVE ID in memory."""
+    data = _request_json(CISA_KEV_URL, timeout=timeout)
+    return {
+        item.get("cveID"): item
+        for item in data.get("vulnerabilities", [])
+        if item.get("cveID")
+    }
 
 
 def render_markdown(records, title):

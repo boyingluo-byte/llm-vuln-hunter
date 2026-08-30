@@ -22,6 +22,7 @@ Python 侧只用标准库（`urllib` 直连大模型，无需任何 SDK）。Sem
  目标代码 / Web 应用
    │
    ├─▶ SAST 引擎预扫描        semgrep_engine.py  (Semgrep 原生/Docker，回退 scanner.py 正则)
+   ├─▶ 白盒依赖漏洞关联        dependency_intel.py (依赖版本 + 源码使用证据 + OSV/KEV)
    ├─▶ Web DAST 动态检查      dast.py            (同源爬取、响应头/Cookie、API/认证/反射)
    ├─▶ 浏览器动态检查         browser_dast.py    (可选 Playwright，DOM/JS 运行时信号)
    │        │  候选点 file:line
@@ -121,6 +122,32 @@ python vulnhunter.py . --diff origin/main --sarif report.sarif
 `--sarif` 产出的 `report.sarif` 可直接上传到 **GitHub Code Scanning**
 （`github/codeql-action/upload-sarif`），漏洞会标注在 PR 的对应代码行上。
 
+### 白盒依赖漏洞关联：不盲目匹配最新 CVE
+
+白盒扫描默认会读取项目中的依赖清单和锁文件，只对能够确定**精确版本**
+的依赖查询 OSV；结果还会关联源码中的 `import` / `require` / `use` 等使用证据。
+因此不会把“最近发布的 CVE”直接当成当前项目漏洞。
+
+支持的常见文件包括 `requirements*.txt`、`pyproject.toml`、`package.json`、
+`package-lock.json`、`go.mod`、`Cargo.lock`、`Gemfile.lock`、`composer.lock`
+和 `pom.xml`。默认直接依赖即使未找到 import 也会标记为“声明依赖、需人工确认”；
+锁文件中的传递依赖没有源码使用证据时默认跳过。
+
+```bash
+# 白盒源码 + 精确依赖版本在线漏洞匹配
+python vulnhunter.py <目标路径> --engine auto --no-llm \
+  --json report.json --sarif report.sarif
+
+# 更全面地查询锁文件中的传递依赖
+python vulnhunter.py <目标路径> --include-unused-deps --no-llm
+
+# 完全离线的源码扫描
+python vulnhunter.py <目标路径> --no-intel --no-llm
+```
+
+OSV 查询使用包名、生态和版本作为条件；CISA KEV 只用于给已匹配的 CVE
+增加“已知在野利用”标记，不参与无关 CVE 的盲目搜索。
+
 ### 在线漏洞情报：不落地 CVE 数据库
 
 项目提供 `cvewatch.py` 作为独立情报入口。每次运行时通过 HTTPS 查询 NVD、
@@ -158,6 +185,10 @@ NVD 未配置 API Key 时仍可查询，但会受到上游匿名访问频率限�
 | `--workers` | 大模型研判并发数（默认 4） |
 | `--no-llm` | 只跑静态扫描，不调用大模型 |
 | `--provider` / `--model` | 覆盖 `LLM_PROVIDER` / `LLM_MODEL` |
+| `--no-intel` | 白盒扫描不查询在线依赖漏洞情报 |
+| `--include-unused-deps` | 查询没有找到源码使用证据的传递依赖 |
+| `--intel-timeout` | 在线依赖情报请求超时秒数 |
+| `--no-kev` | 不查询 CISA KEV 在野利用标记 |
 | `--dast` | 将目标解释为授权 Web URL，运行动态安全检查 |
 | `--max-pages` / `--max-requests` | DAST 爬取页面数和请求数上限 |
 | `--header` | DAST 请求头，可重复，用于授权测试 |
@@ -192,6 +223,7 @@ llm-vuln-hunter/
 │  ├─ semgrep_engine.py     # Semgrep 引擎：原生二进制 / Docker，归一化结果
 │  ├─ scanner.py + rules.py # 内置正则引擎（无 Semgrep 时的回退）
 │  ├─ gitdiff.py            # git diff -U0 解析，增量/CI 模式过滤
+│  ├─ dependency_intel.py   # 白盒依赖解析、源码使用关联和 OSV/KEV 匹配
 │  ├─ dast.py               # 授权 Web DAST：同源爬取与无害动态检查
 │  ├─ browser_dast.py       # 可选 Playwright：DOM/JS 运行时检查
 │  ├─ llm_client.py         # 大模型客户端：OpenAI 兼容 / Anthropic（纯 urllib）
@@ -215,10 +247,11 @@ llm-vuln-hunter/
 ## 简历描述参考
 
 > **LLM Vuln Hunter —— 基于大模型的代码审计挖洞工具（个人项目）**
-> 自研「SAST 引擎 + 大模型研判」的混合源码审计工具：以 Semgrep 的 AST/污点规则
+> 自研「SAST + 依赖漏洞关联 + DAST + 大模型研判」的应用安全分析平台：以 Semgrep 的 AST/污点规则
 > 定位命令注入、SQL 注入、SSRF、路径穿越、不安全反序列化、硬编码密钥等危险汇聚点，
 > 再由大模型逐条研判**攻击者输入能否到达 sink**（可达性/可利用性）以压制误报，
 > 输出风险等级、利用场景与修复建议。支持 git 增量扫描与 SARIF 输出，可接入 GitHub
-> Code Scanning 做 PR 级 CI 门禁；研判结果并发执行并按文件哈希缓存，并通过 NVD、
-> CISA KEV、OSV 在线接口补充最新漏洞情报。纯 Python 标准库
+> Code Scanning 做 PR 级 CI 门禁；解析 requirements、package-lock、go.mod、Cargo.lock 等依赖清单，
+> 结合源码 import/use 证据按精确版本查询 OSV，并用 CISA KEV 标记已知在野利用漏洞；同时支持
+> Web DAST 和 Playwright 浏览器动态检查。纯 Python 标准库
 > 实现，兼容 OpenAI / Anthropic / 本地 Ollama 等多种大模型后端。

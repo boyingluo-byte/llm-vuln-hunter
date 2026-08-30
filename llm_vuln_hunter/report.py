@@ -46,6 +46,14 @@ def build_markdown(findings_by_file, meta):
                      f"JavaScript 运行时错误 {meta.get('browser_runtime_errors', 0)} 个")
         if meta.get("audit_log"):
             L.append(f"- 审计日志：`{meta['audit_log']}`")
+    if meta.get("dependency_manifests") is not None:
+        L.append(
+            f"- 依赖情报：{meta.get('dependency_packages', 0)} 个依赖，"
+            f"查询 {meta.get('dependency_queried', 0)} 个精确版本，"
+            f"命中 {meta.get('dependency_vulnerabilities', 0)} 条漏洞记录"
+        )
+        if meta.get("dependency_unresolved_versions"):
+            L.append(f"- 未匹配版本：{meta['dependency_unresolved_versions']} 个依赖未锁定精确版本")
     if verdicts:
         vs = "，".join(f"{_VERDICT.get(k, k)} {v}" for k, v in verdicts.items())
         L.append(f"- 大模型研判：{vs}")
