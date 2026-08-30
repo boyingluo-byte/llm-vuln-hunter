@@ -1,0 +1,12 @@
+{
+  "name": "safe-test-endpoint",
+  "method": "POST",
+  "url": "http://127.0.0.1:8000/test-endpoint",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "name": "{{canary}}",
+    "value": "{{boundary}}"
+  }
+}

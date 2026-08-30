@@ -1,6 +1,6 @@
 # LLM Vuln Hunter · 大模型代码挖洞工具
 
-> **SAST 源码分析 + Web DAST 动态检查 + 大模型研判**的应用安全分析工具。
+> **SAST 源码分析 + Web DAST 动态检查 + 浏览器执行 + 大模型研判**的应用安全分析工具。
 > 先用 Semgrep 的 AST / 污点(taint)规则快速定位可疑「危险汇聚点」，再交给大模型
 > 判断**攻击者可控输入是否真的能到达 sink**（可达性 / 可利用性），从而砍掉误报、
 > 判定严重级别、给出利用场景与修复建议，最终产出审计报告（Markdown / JSON / SARIF）。
@@ -22,7 +22,8 @@ Python 侧只用标准库（`urllib` 直连大模型，无需任何 SDK）。Sem
  目标代码 / Web 应用
    │
    ├─▶ SAST 引擎预扫描        semgrep_engine.py  (Semgrep 原生/Docker，回退 scanner.py 正则)
-   ├─▶ Web DAST 动态检查      dast.py            (同源爬取、响应头/Cookie、反射 canary)
+   ├─▶ Web DAST 动态检查      dast.py            (同源爬取、响应头/Cookie、API/认证/反射)
+   ├─▶ 浏览器动态检查         browser_dast.py    (可选 Playwright，DOM/JS 运行时信号)
    │        │  候选点 file:line
    ├─▶ [可选] git 变更过滤     gitdiff.py         (只看本次提交/PR 改动的行 → CI/pre-commit)
    │        │
@@ -68,17 +69,45 @@ HTTP(S) 源站内，只发送有界 GET 请求；发现表单但不会提交，�
 
 ```bash
 # 同源爬取 + 安全响应头/Cookie/目录索引/版本泄露检查
-python vulnhunter.py http://127.0.0.1:8000 --dast --no-reflection -o dast.md
+python vulnhunter.py http://127.0.0.1:8000 --dast --confirm-authorized --no-reflection -o dast.md
 
 # 增加无害 canary 反射检测，并输出 SARIF
 python vulnhunter.py https://your-authorized-app.example \
-  --dast --max-pages 40 --max-requests 100 \
-  --header "Authorization: Bearer YOUR_TOKEN" \
+  --dast --confirm-authorized --browser \
+  --max-pages 40 --max-requests 100 --rate-limit 0.3 \
+  --bearer-token YOUR_TOKEN \
   --json dast.json --sarif dast.sarif
 ```
 
 DAST 结果可以继续交给大模型做证据复核；动态结果不会复用源码审计缓存，
-避免服务端状态变化后误用旧结论。
+避免服务端状态变化后误用旧结论。浏览器模式需要额外安装：
+
+```bash
+pip install -r requirements-browser.txt
+playwright install chromium
+```
+
+#### 认证、POST 模板与审计日志
+
+认证扫描支持手工提供 Cookie 或 Bearer Token。用户明确配置的 POST 模板
+默认只做 dry-run，不发送请求；只有同时指定 `--execute-post` 才会执行，
+并且仍受同源、请求上限和速率限制约束。模板中的 `{{canary}}` 和
+`{{boundary}}` 会替换成无害测试值。
+
+```bash
+# 默认 dry-run：只登记模板，不发送 POST
+python vulnhunter.py http://127.0.0.1:8000 \
+  --dast --confirm-authorized \
+  --post-template post-template.example.json
+
+# 明确执行已配置的、可回滚的测试接口
+python vulnhunter.py http://127.0.0.1:8000 \
+  --dast --confirm-authorized --execute-post \
+  --post-template post-template.example.json
+```
+
+每个请求会追加写入 JSONL 审计日志，默认是 `.vulnhunter_dast_audit.jsonl`，
+日志只记录时间、方法、URL、状态和错误，不记录认证头或响应正文。
 
 ### CI / pre-commit：只扫本次改动
 
@@ -132,6 +161,12 @@ NVD 未配置 API Key 时仍可查询，但会受到上游匿名访问频率限�
 | `--dast` | 将目标解释为授权 Web URL，运行动态安全检查 |
 | `--max-pages` / `--max-requests` | DAST 爬取页面数和请求数上限 |
 | `--header` | DAST 请求头，可重复，用于授权测试 |
+| `--cookie` / `--bearer-token` | 手工提供认证上下文 |
+| `--browser` | 启用 Playwright 浏览器执行 |
+| `--rate-limit` | DAST 请求最小间隔 |
+| `--post-template` / `--execute-post` | 加载 POST 模板；默认 dry-run，显式开关才执行 |
+| `--confirm-authorized` | DAST 必须显式确认授权范围 |
+| `--audit-log` | JSONL 审计日志路径 |
 | `--no-reflection` | 关闭无害 canary 反射检测 |
 
 > 大模型研判结果按（文件哈希 + 具体发现）缓存在 `.vulnhunter_cache.json`，
@@ -158,6 +193,7 @@ llm-vuln-hunter/
 │  ├─ scanner.py + rules.py # 内置正则引擎（无 Semgrep 时的回退）
 │  ├─ gitdiff.py            # git diff -U0 解析，增量/CI 模式过滤
 │  ├─ dast.py               # 授权 Web DAST：同源爬取与无害动态检查
+│  ├─ browser_dast.py       # 可选 Playwright：DOM/JS 运行时检查
 │  ├─ llm_client.py         # 大模型客户端：OpenAI 兼容 / Anthropic（纯 urllib）
 │  ├─ triage.py             # 大模型研判：可达性/误报判定，并发 + 缓存
 │  ├─ cache.py              # 研判结果磁盘缓存（.vulnhunter_cache.json）
@@ -166,6 +202,10 @@ llm-vuln-hunter/
 ├─ samples/                 # 内置靶场样例（Python / PHP，仅供演示）
 └─ .env.example             # 大模型接入配置示例
 ```
+
+核心源码和基础 DAST **不需要模型 API**，设置 `LLM_PROVIDER=none` 即可运行。
+模型 API 只用于对源码或动态发现做上下文复核、误报筛选和修复建议生成；
+浏览器 DAST 需要额外的 Playwright 浏览器依赖。
 
 ## 合规声明
 

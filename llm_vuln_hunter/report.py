@@ -41,6 +41,11 @@ def build_markdown(findings_by_file, meta):
     if meta.get("requests") is not None:
         L.append(f"- 动态请求数：{meta['requests']}（页面 {meta.get('pages_scanned', 0)} 个，"
                  f"反射检测 {meta.get('reflection_probes', 0)} 次）")
+        if meta.get("browser_pages") is not None:
+            L.append(f"- 浏览器执行：{meta['browser_pages']} 个页面，"
+                     f"JavaScript 运行时错误 {meta.get('browser_runtime_errors', 0)} 个")
+        if meta.get("audit_log"):
+            L.append(f"- 审计日志：`{meta['audit_log']}`")
     if verdicts:
         vs = "，".join(f"{_VERDICT.get(k, k)} {v}" for k, v in verdicts.items())
         L.append(f"- 大模型研判：{vs}")

@@ -16,7 +16,7 @@ from .scanner import scan_path
 from .llm_client import LLMClient
 from .report import build_markdown, build_json
 from .sarif import build_sarif
-from . import semgrep_engine, gitdiff, triage, dast
+from . import semgrep_engine, gitdiff, triage, dast, browser_dast
 from .cache import TriageCache
 
 
@@ -72,6 +72,24 @@ def _build_parser():
                    help="DAST 请求头，可重复，例如 Authorization: Bearer ...")
     p.add_argument("--no-reflection", action="store_true",
                    help="关闭无害 canary 反射检测")
+    p.add_argument("--confirm-authorized", action="store_true",
+                   help="确认目标属于你、已获授权或是自建测试环境")
+    p.add_argument("--browser", action="store_true",
+                   help="启用可选 Playwright 浏览器执行检查")
+    p.add_argument("--cookie", default=None,
+                   help="DAST Cookie 请求头")
+    p.add_argument("--bearer-token", default=None,
+                   help="DAST Bearer Token（仅在命令行进程中使用）")
+    p.add_argument("--rate-limit", type=float, default=0.2,
+                   help="DAST 请求最小间隔秒数 (默认 0.2)")
+    p.add_argument("--post-template", action="append", default=[],
+                   help="显式配置的 POST 模板 JSON 文件，可重复；默认 dry-run")
+    p.add_argument("--execute-post", action="store_true",
+                   help="执行已配置的 POST 模板；仅授权且可回滚测试接口")
+    p.add_argument("--no-openapi", action="store_true",
+                   help="关闭 OpenAPI/Swagger 发现与规范检查")
+    p.add_argument("--audit-log", default=".vulnhunter_dast_audit.jsonl",
+                   help="DAST JSONL 审计日志路径")
     return p
 
 
@@ -119,9 +137,25 @@ def main(argv=None):
     args = _build_parser().parse_args(argv)
 
     dast_stats = {}
+    if (args.browser or args.execute_post or args.post_template) and not args.dast:
+        print("[!] --browser、--post-template 和 --execute-post 必须配合 --dast 使用。",
+              file=sys.stderr)
+        return 2
     if args.dast:
+        if not args.confirm_authorized:
+            print("[!] DAST 需要 --confirm-authorized，确认目标属于你或已获授权。",
+                  file=sys.stderr)
+            return 2
+        if args.execute_post and not args.post_template:
+            print("[!] --execute-post 必须同时提供至少一个 --post-template。",
+                  file=sys.stderr)
+            return 2
         try:
             headers = _parse_headers(args.header)
+            if args.cookie:
+                headers["Cookie"] = args.cookie
+            if args.bearer_token:
+                headers["Authorization"] = f"Bearer {args.bearer_token}"
             print(f"[*] DAST 动态检查: {args.target}")
             findings_by_file, dast_stats = dast.scan(
                 args.target,
@@ -130,11 +164,33 @@ def main(argv=None):
                 timeout=args.request_timeout,
                 headers=headers,
                 reflection=not args.no_reflection,
+                rate_limit=args.rate_limit,
+                post_templates=args.post_template,
+                execute_post=args.execute_post,
+                openapi=not args.no_openapi,
+                audit_log=args.audit_log,
             )
+            if args.browser:
+                browser_findings, browser_stats = browser_dast.scan(
+                    dast_stats.get("visited_urls", []),
+                    args.target,
+                    headers=headers,
+                    max_pages=args.max_pages,
+                    timeout=args.request_timeout,
+                    audit_log=args.audit_log,
+                )
+                for url, browser_results in browser_findings.items():
+                    findings_by_file.setdefault(url, []).extend(browser_results)
+                dast_stats.update(browser_stats)
         except ValueError as e:
             print(f"[!] {e}", file=sys.stderr)
             return 2
+        except (OSError, RuntimeError) as e:
+            print(f"[!] DAST 执行失败: {e}", file=sys.stderr)
+            return 2
         engine_label = "DAST(同源爬取+安全检查)"
+        if args.browser:
+            engine_label += "+浏览器执行"
         mode_label = "Web 动态扫描"
         print(f"[*] DAST 完成：请求 {dast_stats['requests']} 次，"
               f"页面 {dast_stats['pages_scanned']} 个，"
@@ -193,6 +249,7 @@ def main(argv=None):
             "engine": engine_label, "mode": mode_label}
     if args.dast:
         meta.update(dast_stats)
+        meta["audit_log"] = args.audit_log
 
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(build_markdown(findings_by_file, meta))

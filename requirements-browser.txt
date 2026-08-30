@@ -1,0 +1,2 @@
+# Optional browser-backed DAST support.
+playwright>=1.45,<2

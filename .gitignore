@@ -4,6 +4,7 @@ __pycache__/
 venv/
 .env
 .vulnhunter_cache.json
+.vulnhunter_dast_audit.jsonl
 vuln_report.md
 vuln_report.json
 vuln_report.sarif
